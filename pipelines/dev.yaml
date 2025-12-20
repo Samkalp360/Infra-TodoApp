@@ -1,0 +1,125 @@
+# - script: rm -rf .terraform
+# - script: terraform init
+# - script: terraform plan
+
+# - script: terraform plan -target=module.resource_group
+# - script: terraform plan -target=module.network
+
+
+
+name:  todoapp-infra
+
+trigger:
+  branches:
+    include:
+      - features*
+      - main
+
+pool: agent0
+
+variables:
+  workdir: "$(system.defaultworkingdirectory)/environments/dev"
+
+
+stages:
+  - stage: Build
+    displayName: Build-step
+    jobs:
+      - job: 
+        steps:
+          - script: rm -rf .terraform
+
+      - job: TerraformInitPlan
+        displayName: Terraform Init and Plan Job
+        steps:
+          - task: TerraformInstaller@1
+            inputs:
+              terraformVersion: "latest"
+          
+
+          - task: TerraformTask@5
+            displayName: terraform_init_task
+            inputs:
+              provider: "azurerm"
+              command: "init"
+              workingDirectory: $(workDir)
+              backendServiceArm: "LT091125"
+              backendAzureRmOverrideSubscriptionID: "1d3588c8-af2c-442c-bdc3-7fc3b65594b9"
+              backendAzureRmResourceGroupName: "Learn-terraform"
+              backendAzureRmStorageAccountName: "learnterraformdiag"
+              backendAzureRmContainerName: "lt091125"
+              backendAzureRmKey: "todoappCI"
+          - task: TerraformTask@5
+            displayName: terraform_validate_task
+            inputs:
+              provider: "azurerm"
+              command: "validate"
+              workingDirectory: "$(System.DefaultWorkingDirectory)/environments/dev"
+          - task: TerraformTask@5
+            displayName: terraform_plan_task
+            inputs:
+              provider: "azurerm"
+              command: "plan"
+              workingDirectory: $(workDir)
+              environmentServiceNameAzureRM: "LT091125"
+  - stage: scanning_wala_stage
+    jobs:
+      - job: TFSecScanningJob
+        displayName: TFSec scanning wala job
+        steps:
+          - task: tfsec@1
+            inputs:
+              version: 'v1.26.0'
+              dir: $(workDir)
+      - job: TFLintScanningJob
+        displayName: TFLint Scanning Wala Job
+        steps:
+          - task: CmdLine@2
+            inputs:
+              script: 'echo Hello World'
+
+  - stage: Deploy
+    displayName: Deploy_stage
+    condition: eq(variables['Build.SourceBranch'], 'refs/heads/main')
+    jobs:
+      - job: 
+        steps:
+          - script: rm -rf .terraform
+
+      - job: ManualValidation
+        displayName: Manual validation requred
+        pool: server
+        steps:
+          - task: ManualValidation@1
+            inputs:
+              notifyUsers: 'samkalp360@ooutlook.com'
+              approvers: 'samkalp360@outlook.com'
+              instructions: 'Check karke approve karo'
+
+      -  job: TerraformApply
+         displayName: Terraform Apply Wala Job
+         dependsOn: ManualValidation
+         steps:
+           - task: TerraformInstaller@1
+             displayName: Terraform install ho raha hai
+             inputs:
+               terraformVersion: 'latest'
+           
+           - task: TerraformTask@5
+             inputs:
+              provider: "azurerm"
+              command: "init"
+              workingDirectory: $(workDir)
+              backendServiceArm: "LT091125"
+              backendAzureRmOverrideSubscriptionID: "1d3588c8-af2c-442c-bdc3-7fc3b65594b9"
+              backendAzureRmResourceGroupName: "Learn-terraform"
+              backendAzureRmStorageAccountName: "learnterraformdiag"
+              backendAzureRmContainerName: "lt091125"
+              backendAzureRmKey: "todoappCI"
+
+           - task: TerraformTask@5
+             inputs:
+                provider: 'azurerm'
+                command: 'apply'
+                workingDirectory: '$(workDir)'
+                environmentServiceNameAzureRM: 'LT091125'
